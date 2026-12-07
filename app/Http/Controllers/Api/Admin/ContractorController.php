@@ -234,7 +234,7 @@ private function calculateProfileCompletion(User $user): int
  
     // Contractor activation logic
     $baseComplete = $baseScore >= $baseWeight;
-    $hasValidDocuments = $totalDocuments > 0 && $documentScore > 0;
+    $hasValidDocuments = $totalDocuments > 0 && $documentScore >= 50;
     $labourHireValid = !$labourHireRequired || ($labourHireRequired && $hasLabourHire);
     
     $oldStatus = $user->is_active;

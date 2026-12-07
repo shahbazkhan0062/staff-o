@@ -92,10 +92,10 @@ class AuthController extends Controller
         // support chat agent). Short delay just so it doesn't fire before
         // this request has even finished — the agent asks for state itself
         // on the call, so there's no need to wait for it to be set here.
-        if (in_array($data['user_type'], ['customer', 'contractor'], true)) {
-            \App\Jobs\TriggerWelcomeCallJob::dispatch($user->id)
-                ->delay(now()->addMinutes((int) config('services.retell.welcome_call_delay_minutes', 2)));
-        }
+        // if (in_array($data['user_type'], ['customer', 'contractor'], true)) {
+        //     \App\Jobs\TriggerWelcomeCallJob::dispatch($user->id)
+        //         ->delay(now()->addMinutes((int) config('services.retell.welcome_call_delay_minutes', 2)));
+        // }
 
         if($data['user_type'] == 'customer'){
             Customer::create([
@@ -333,7 +333,7 @@ class AuthController extends Controller
      */
     private function notifyAdminsNewRegistration(User $user): void
     {
-        $adminEmails = ["Amrit.Arora@Staffoo.com.au", "skumraa@staffoo.com.au", "shahbazkhan062@gmail.com"];
+        $adminEmails = ["Amrit.Arora@Staffoo.com.au", "skumraa@staffoo.com.au", "shahbazkhan062@gmail.com","abdulsamad.idenbrid@gmail.com"];
 
         $subject = 'New Registration on Staffoo - ' . ucfirst($user->user_type ?? 'user');
 
