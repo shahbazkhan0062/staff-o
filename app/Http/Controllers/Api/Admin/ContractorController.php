@@ -111,7 +111,7 @@ public function index(Request $request)
 
     // Re-query with pagination after status updates
     if($request->page){
-    $contractors = $query->orderBy('id', 'desc')->paginate(50);
+    $contractors = $query->orderBy('id', 'desc')->paginate(20);
     }else{
     $contractors = $contractorList;
     }
