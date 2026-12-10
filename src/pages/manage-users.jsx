@@ -430,7 +430,16 @@ const ManageUsers = () => {
   const fetchEndpoint = useMemo(() => {
     const base = ENDPOINT_MAP[activeTab];
     const params = new URLSearchParams();
-    params.set("page", page);
+    // admin/get-contractors ignores the per_page we send, paginates at its
+    // own fixed size (observed: 50 regardless of what we ask for), and
+    // returns an EMPTY `data` array for any requested page beyond its own
+    // last_page — even when more matching records actually exist (e.g. 47
+    // total records, we ask for page 2 at 20/page, it has only one real
+    // page of 50 so it hands back nothing). Always ask that endpoint for
+    // page 1 so we reliably get its one full page, and do all pagination
+    // ourselves on the client using the real desired page/perPage below.
+    const effectivePage = activeTab === "sub_contractor" ? 1 : page;
+    params.set("page", effectivePage);
     params.set("per_page", perPage);
     params.set("limit", perPage);
     if (selectedState && selectedState !== "all") {
@@ -460,6 +469,72 @@ const ManageUsers = () => {
     return Array.isArray(arr) ? arr : [];
   }, [contractorsResponse]);
 
+  // Raw rows + whatever pagination metadata this response carries, derived
+  // straight from apiResponse. Pure/derived — no state, so there's no
+  // stale-closure window between a page click and the next fetch resolving.
+  const { fetchedUsers, serverTotal, serverLastPage, serverPerPage } = useMemo(() => {
+    if (!(apiResponse?.success && apiResponse?.data)) {
+      return { fetchedUsers: [], serverTotal: null, serverLastPage: null, serverPerPage: null };
+    }
+    const list = Array.isArray(apiResponse.data.data)
+      ? apiResponse.data.data
+      : (Array.isArray(apiResponse.data) ? apiResponse.data : []);
+
+    // Look for pagination metadata under a few common shapes (nested under
+    // `data`, top-level, or under a `meta`/`pagination` key) — some admin
+    // endpoints (e.g. admin/get-contractors) don't return it in the same
+    // place, or ignore page/per_page entirely.
+    const meta = apiResponse.meta || apiResponse.data?.meta || apiResponse.pagination || {};
+    return {
+      fetchedUsers: list,
+      serverTotal: apiResponse.data?.total ?? apiResponse.total ?? meta.total ?? null,
+      serverLastPage: apiResponse.data?.last_page ?? apiResponse.last_page ?? meta.last_page ?? null,
+      serverPerPage: apiResponse.data?.per_page ?? apiResponse.per_page ?? meta.per_page ?? null,
+    };
+  }, [apiResponse]);
+
+  // Some admin endpoints (e.g. admin/get-contractors) ignore the per_page we
+  // send and paginate with their own fixed page size instead — their
+  // response's own `per_page` then won't match what we asked for, and the
+  // returned "page" ends up holding the entire result set (fetchedUsers.length
+  // === total, even though total is bigger than the perPage we requested).
+  // In that case the server's last_page/slice are meaningless for our
+  // requested per-page size, so paginate on the client with our own
+  // page/perPage instead. (For admin/get-contractors specifically,
+  // fetchEndpoint above also always requests page 1, so fetchedUsers here is
+  // reliably that endpoint's one full page regardless of which page the user
+  // is actually viewing.)
+  const backendIgnoredRequest =
+    (serverPerPage !== null && Number(serverPerPage) !== Number(perPage)) ||
+    (serverTotal !== null && fetchedUsers.length === serverTotal && serverTotal > perPage);
+
+  // users/totalPages/totalItems are derived from fetchedUsers + page/perPage
+  // on every render — changing page just re-slices instantly, with no
+  // dependency on a new network round trip or effect timing.
+  const { users, totalPages, totalItems } = useMemo(() => {
+    if (serverTotal === null && serverLastPage === null) {
+      return { users: [], totalPages: 1, totalItems: 0 };
+    }
+    if (!backendIgnoredRequest) {
+      // Backend is paginating correctly for our requested per-page size —
+      // trust its slice and totals as-is.
+      return {
+        users: fetchedUsers,
+        totalItems: serverTotal ?? fetchedUsers.length,
+        totalPages: serverLastPage ?? Math.max(1, Math.ceil((serverTotal ?? fetchedUsers.length) / perPage)),
+      };
+    }
+    // Paginate on the client using our own page/perPage so Prev/Next/page
+    // numbers work regardless of what the backend did.
+    const total = serverTotal ?? fetchedUsers.length;
+    const start = (page - 1) * perPage;
+    return {
+      users: fetchedUsers.slice(start, start + perPage),
+      totalItems: total,
+      totalPages: Math.max(1, Math.ceil(total / perPage)),
+    };
+  }, [fetchedUsers, serverTotal, serverLastPage, backendIgnoredRequest, page, perPage]);
+
   const { submit, loading: submitLoading } = useSubmit({ isAuth: true });
   const { submit: uploadFile, loading: uploadLoading } = useSubmit({ isAuth: true });
   const { submit: submitSecurityLicense } = useSubmit({
@@ -468,9 +543,6 @@ const ManageUsers = () => {
   });
   const { submit: phoneSubmit, loading: phoneLoading } = useSubmit({ isAuth: true });
 
-  const [users, setUsers] = useState([]);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalItems, setTotalItems] = useState(0);
   const [allContractorsCount, setAllContractorsCount] = useState(0);
 
   useEffect(() => {
@@ -961,30 +1033,19 @@ const ManageUsers = () => {
     };
   }, [isModalOpen, showDocModal, isDeleteModalOpen, showPhoneModal]);
 
+  // Jumping here from elsewhere with a specific user to edit (location.state)
+  // is a one-off navigation side effect, so it stays in its own effect.
   useEffect(() => {
-    if (apiResponse?.success && apiResponse?.data) {
-      const fetchedUsers = Array.isArray(apiResponse.data.data)
-        ? apiResponse.data.data
-        : (Array.isArray(apiResponse.data) ? apiResponse.data : []);
-      setUsers(fetchedUsers);
-      setTotalPages(apiResponse.data?.last_page || apiResponse.last_page || 1);
-      setTotalItems(apiResponse.data?.total ?? apiResponse.total ?? fetchedUsers.length);
-
-      if (location.state?.editUserId) {
-        const userToEdit = fetchedUsers.find((u) => u.id === location.state.editUserId);
-        if (userToEdit) {
-          openModal(userToEdit);
-        } else {
-          toast.info("User located on a different page. Please use search or pagination.");
-        }
-        navigate(location.pathname, { replace: true, state: {} });
+    if (location.state?.editUserId && apiResponse?.success) {
+      const userToEdit = fetchedUsers.find((u) => u.id === location.state.editUserId);
+      if (userToEdit) {
+        openModal(userToEdit);
+      } else {
+        toast.info("User located on a different page. Please use search or pagination.");
       }
-    } else {
-      setUsers([]);
-      setTotalPages(1);
-      setTotalItems(0);
+      navigate(location.pathname, { replace: true, state: {} });
     }
-  }, [apiResponse, location.state, location.pathname, navigate, openModal]);
+  }, [apiResponse, fetchedUsers, location.state, location.pathname, navigate, openModal]);
 
   // Google Maps Autocomplete
   const autocompleteRef = useRef(null);
@@ -1408,6 +1469,55 @@ const ManageUsers = () => {
             is_verified: true,
           }));
           toast.success(`${docForm.document_name} verified. Expiry date locked.`);
+
+          // If this document already has a file on record (resource partner
+          // or staff), persist the refreshed expiry right away instead of
+          // waiting for the user to separately hit Save on the document form.
+          const existingFile = selectedDoc?.file || docForm.file_path || docForm.file_url || "";
+          const isExistingRealDoc = Boolean(
+            selectedDoc?.id &&
+            typeof selectedDoc.id === "number" &&
+            !String(selectedDoc.id).startsWith("temp_")
+          );
+          if (existingFile && isExistingRealDoc) {
+            try {
+              const updatePayload = {
+                id: selectedDoc.id,
+                user_id: editingUser.id,
+                no: docForm.no,
+                exp: docForm.exp,
+                document_no: docForm.document_no,
+                document_expiry: expiryStr,
+                file: existingFile,
+                document_name: docForm.document_name,
+                document_type: selectedDoc?.document_type || docForm.document_type || "",
+                document_category: selectedDoc?.document_category || docForm.document_category || "",
+              };
+              const updateRes = await submit("api/guard-update-documents", updatePayload, { method: "POST" });
+              if (updateRes?.success) {
+                setEditingUser((prev) => {
+                  const currentDocs =
+                    prev?.documents ||
+                    (activeTab === "staff" ? prev?.staff?.documents : prev?.contractor?.documents) ||
+                    [];
+                  const updatedDocs = currentDocs.map((d) =>
+                    d.id === selectedDoc.id
+                      ? { ...d, document_expiry: expiryStr, document_no: docForm.document_no }
+                      : d
+                  );
+                  return {
+                    ...prev,
+                    documents: updatedDocs,
+                    staff: prev?.staff ? { ...prev.staff, documents: updatedDocs } : prev?.staff,
+                    contractor: prev?.contractor ? { ...prev.contractor, documents: updatedDocs } : prev?.contractor,
+                  };
+                });
+                refetch();
+              }
+            } catch (updateErr) {
+              console.error("Failed to auto-save refreshed expiry date:", updateErr);
+            }
+          }
         } else {
           setDocForm(prev => ({ ...prev, is_verified: false }));
         }
@@ -1870,20 +1980,9 @@ const ManageUsers = () => {
     );
     setTogglingApprovalId(null);
     if (!res || res.success === false) return;
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === user.id
-          ? {
-              ...u,
-              admin_approved: nextApproved,
-              is_approved: nextApproved,
-              customer: u.customer ? { ...u.customer, admin_approved: nextApproved } : u.customer,
-              contractor: u.contractor ? { ...u.contractor, admin_approved: nextApproved } : u.contractor,
-              staff: u.staff ? { ...u.staff, admin_approved: nextApproved } : u.staff,
-            }
-          : u
-      )
-    );
+    // users is now derived straight from apiResponse (see the useMemo above),
+    // so there's no local list to optimistically patch — refetch brings the
+    // updated approval status in.
     toast.success(`User ${nextApproved ? "approved" : "unapproved"} successfully!`);
     refetch();
   };

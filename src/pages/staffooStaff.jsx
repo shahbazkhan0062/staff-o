@@ -586,13 +586,59 @@ const StaffooStaff = () => {
 
     useEffect(() => {
         if (apiResponse?.success) {
-            const list = apiResponse.guards || apiResponse.data?.data || apiResponse.data || [];
-            setStaff(Array.isArray(list) ? list : []);
-            setTotalPages(apiResponse.data?.last_page || apiResponse.last_page || 1);
-            setTotalItems(apiResponse.data?.total ?? apiResponse.total ?? (Array.isArray(list) ? list.length : 0));
+            const rawList = apiResponse.guards || apiResponse.data?.data || apiResponse.data || [];
+            const fullList = Array.isArray(rawList) ? rawList : [];
+
+            // Look for pagination metadata under a few common shapes
+            // (top-level, nested under `data`, or under a `meta`/`pagination` key).
+            const meta = apiResponse.meta || apiResponse.data?.meta || apiResponse.pagination || {};
+            const serverTotal =
+                apiResponse.total ?? apiResponse.data?.total ?? meta.total ?? null;
+            const serverLastPage =
+                apiResponse.last_page ?? apiResponse.data?.last_page ?? meta.last_page ?? null;
+            const serverPerPage =
+                apiResponse.per_page ?? apiResponse.data?.per_page ?? meta.per_page ?? null;
+
+            // Some endpoints ignore the per_page we send and paginate with
+            // their own fixed page size instead — their response's own
+            // `per_page` then won't match what we asked for, and the
+            // returned "page" ends up holding the entire result set. In
+            // that case the server's last_page/slice are meaningless for
+            // our requested per-page size, so paginate on the client.
+            const backendIgnoredRequest =
+                (serverPerPage !== null && Number(serverPerPage) !== Number(perPage)) ||
+                (serverTotal !== null && fullList.length === serverTotal && serverTotal > perPage);
+
+            if ((serverTotal !== null || serverLastPage !== null) && !backendIgnoredRequest) {
+                // Backend is paginating correctly for our requested per-page
+                // size — trust its slice and totals as-is.
+                setStaff(fullList);
+                setTotalItems(serverTotal ?? fullList.length);
+                setTotalPages(
+                    serverLastPage ?? Math.max(1, Math.ceil((serverTotal ?? fullList.length) / perPage))
+                );
+            } else {
+                // Paginate on the client using our own page/perPage so
+                // Prev/Next/page numbers work regardless of what the
+                // backend did.
+                const total = serverTotal ?? fullList.length;
+                const start = (page - 1) * perPage;
+                setStaff(fullList.slice(start, start + perPage));
+                setTotalItems(total);
+                setTotalPages(Math.max(1, Math.ceil(total / perPage)));
+            }
         } else {
             setStaff([]); setTotalPages(1); setTotalItems(0);
         }
+        // Note: page/perPage are intentionally NOT in this dependency list.
+        // Changing either already changes `fetchEndpoint` and triggers a new
+        // `apiResponse`, which re-runs this effect with the current values
+        // via closure. Adding them directly here made this effect fire an
+        // extra time immediately on click, using the stale apiResponse from
+        // the previous page paired with the new page/perPage — which, in the
+        // client-side-pagination fallback branch, slices the OLD,
+        // already-page-sized array at the NEW page's offset and produces an
+        // empty result (a "No records found" flash on page change).
     }, [apiResponse]);
     const isUserActive = (user) => {
         if (!user) return false;
@@ -900,6 +946,50 @@ const StaffooStaff = () => {
                     const expiryStr = isoToDisplay(res.expiry.replace(/\\\//g, "/"));
                     setDocForm(prev => ({ ...prev, document_expiry: expiryStr, is_verified: true, show_working_rights: false }));
                     toast.success(`${isSecMasterLicense ? "Security Master License" : "Security License"} verified. Expiry date locked.`);
+
+                    // If this document already has a file on record, persist the
+                    // refreshed expiry right away instead of waiting for the user
+                    // to separately hit Save on the document form.
+                    const existingFile = selectedDoc?.file || docForm.file_path || docForm.file_url || "";
+                    const isExistingRealDoc = Boolean(
+                        selectedDoc?.id &&
+                        typeof selectedDoc.id === "number" &&
+                        !String(selectedDoc.id).startsWith("temp_")
+                    );
+                    if (existingFile && isExistingRealDoc) {
+                        try {
+                            const updatePayload = {
+                                id: selectedDoc.id,
+                                user_id: editingUser.id,
+                                no: docForm.no,
+                                exp: docForm.exp,
+                                document_no: docForm.document_no,
+                                document_expiry: expiryStr,
+                                file: existingFile,
+                                document_name: docForm.document_name,
+                                document_type: selectedDoc?.document_type || docForm.document_type || "",
+                            };
+                            const updateRes = await submit("api/guard-update-documents", updatePayload, { method: "POST" });
+                            if (updateRes?.success) {
+                                setEditingUser(prev => {
+                                    const currentDocs = prev?.documents || prev?.staff?.documents || [];
+                                    const updatedDocs = currentDocs.map((d) =>
+                                        d.id === selectedDoc.id
+                                            ? { ...d, document_expiry: expiryStr, document_no: docForm.document_no }
+                                            : d
+                                    );
+                                    return {
+                                        ...prev,
+                                        documents: updatedDocs,
+                                        staff: prev?.staff ? { ...prev.staff, documents: updatedDocs } : prev?.staff,
+                                    };
+                                });
+                                refetch();
+                            }
+                        } catch (updateErr) {
+                            console.error("Failed to auto-save refreshed expiry date:", updateErr);
+                        }
+                    }
                 } else setDocForm(prev => ({ ...prev, is_verified: false }));
             } catch (err) { toast.error("Verification request failed."); }
             finally { setVerifyingDoc(false); }

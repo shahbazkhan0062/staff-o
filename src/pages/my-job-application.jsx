@@ -1509,17 +1509,20 @@ export default function MyJobApplications() {
                         </button>
                         {canManageJob && canEditOrDeleteJob(app) && (
                           <>
-                            <button
-                              type="button"
-                              className="btn btn-sm job-edit-btn"
-                              title="Edit Shift Times"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenEditModal(app);
-                              }}
-                            >
-                              <i className="fa-solid fa-pen-to-square me-1"></i> Edit
-                            </button>
+                            {/* TEMP: Edit button hidden for client - re-enable once work is complete */}
+                            {!isClient && (
+                              <button
+                                type="button"
+                                className="btn btn-sm job-edit-btn"
+                                title="Edit Shift Times"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenEditModal(app);
+                                }}
+                              >
+                                <i className="fa-solid fa-pen-to-square me-1"></i> Edit
+                              </button>
+                            )}
                              <button
                               type="button"
                               className="btn btn-sm job-delete-btn"
@@ -1888,14 +1891,17 @@ export default function MyJobApplications() {
             >
               {canManageJob && canEditOrDeleteJob(selectedApp) && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditModal(selectedApp)}
-                    className="btn job-edit-btn px-3 rounded-pill fw-semibold shadow-sm"
-                    style={{ height: "36px" }}
-                  >
-                    <i className="fa-solid fa-pen-to-square me-1"></i> Edit Times
-                  </button>
+                  {/* TEMP: Edit button hidden for client - re-enable once work is complete */}
+                  {!isClient && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditModal(selectedApp)}
+                      className="btn job-edit-btn px-3 rounded-pill fw-semibold shadow-sm"
+                      style={{ height: "36px" }}
+                    >
+                      <i className="fa-solid fa-pen-to-square me-1"></i> Edit Times
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleOpenDeleteModal(selectedApp)}

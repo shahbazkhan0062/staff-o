@@ -6,7 +6,7 @@ import React, {
   useMemo,
 } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import {
   setConversations,
   setActiveChat,
@@ -77,11 +77,53 @@ const Avatar = ({ src, name, size = 40 }) => {
   );
 };
 
+// Pulls the actual array of user records out of whatever shape a given
+// list endpoint happens to wrap it in. Shared by every place that needs to
+// know "who is in this category" (the sidebar list, the picker, and the
+// per-tab unread counters below).
+const extractUserList = (res) => {
+  if (!res) return [];
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res.guards)) return res.guards;
+  if (res.data && Array.isArray(res.data.guards)) return res.data.guards;
+  if (Array.isArray(res.admins)) return res.admins;
+  if (res.data && Array.isArray(res.data.admins)) return res.data.admins;
+  if (Array.isArray(res.support_admins)) return res.support_admins;
+  if (res.data && Array.isArray(res.data.support_admins)) return res.data.support_admins;
+  if (Array.isArray(res.users)) return res.users;
+  if (res.data && Array.isArray(res.data.users)) return res.data.users;
+  if (Array.isArray(res.data)) return res.data;
+  if (res.data && Array.isArray(res.data.data)) return res.data.data;
+  if (res.data && typeof res.data === "object" && res.data.id) return [res.data];
+  if (typeof res === "object" && res.id) return [res];
+  return [];
+};
+
+// Tabs shown to admins so they can switch between Staff / Client / Resource
+// Partner support inboxes without leaving the page.
+const ADMIN_CHAT_TABS = [
+  { key: "staff", label: "Staff", icon: "fa-user-tie" },
+  { key: "customers", label: "Client", icon: "fa-building" },
+  { key: "contractors", label: "Resource Partner", icon: "fa-handshake" },
+];
+
+// "Typing…" stays visible for up to a minute of sustained typing, and
+// clears after a minute of no keystrokes.
+const TYPING_STOP_DELAY_MS = 60000; // tell the other side "stopped" after this long with no keystroke
+const TYPING_PING_INTERVAL_MS = 15000; // while still typing, re-send "typing" at most this often
+// How long a received "typing" ping stays valid before being treated as
+// stale (in case a "stopped typing" event never arrives — dropped
+// connection, closed tab, etc.). Kept a little longer than
+// TYPING_STOP_DELAY_MS so it doesn't clear just before the real
+// "stopped typing" ping lands.
+const TYPING_INDICATOR_TTL_MS = 65000;
+
 const ChatRoom = () => {
   const { category } = useParams();
+  const navigate = useNavigate();
   const dispatch = useDispatch();
   const { user, userdata, token } = useSelector((state) => state.auth);
-  const { conversations, activeConversation, messages } = useSelector(
+  const { conversations, activeConversation, messages, typingUsers } = useSelector(
     (state) => state.chat,
   );
 
@@ -111,66 +153,202 @@ const ChatRoom = () => {
     refetch: refetchConversations,
   } = useFetch(`api/messages/conversations`, { isAuth: true });
 
-  // Resolve user picker endpoint with high pagination limit so active and inactive users are all fetched
-  const userEndpoint = useMemo(() => {
-    if (category === "admin") return "api/admin/support-admin";
-    if (userType === "admin") {
-      if (category === "staff") return "api/admin/get-staff?per_page=1000&limit=1000";
-      if (category === "customers") return "api/admin/get-customers?per_page=1000&limit=1000";
-      if (category === "contractors") return "api/admin/get-contractors?per_page=1000&limit=1000";
-    }
-    return "api/admin/support-admin";
-  }, [userType, category]);
+  // All three category lists are fetched up front — regardless of which tab
+  // is currently open — for two reasons: (1) switching tabs is then instant,
+  // with no refetch/flash, and (2) unread counts/highlights can be shown on
+  // every tab, not just the active one. Each is independently requested, so
+  // a stale response from one never leaks into another the way the single
+  // shared "userEndpoint" + "staffooStaffResponse" used to (that was the
+  // cause of a staff member still showing up as a Client/Resource Partner
+  // after switching tabs — the old staff fetch's data just never got
+  // cleared).
+  const { data: staffListResp, loading: loadingStaffList } = useFetch(
+    userType === "admin" ? "api/admin/get-staff?per_page=1000&limit=1000" : null,
+    { isAuth: true },
+  );
+  const { data: customerListResp, loading: loadingCustomerList } = useFetch(
+    userType === "admin" ? "api/admin/get-customers?per_page=1000&limit=1000" : null,
+    { isAuth: true },
+  );
+  const { data: contractorListResp, loading: loadingContractorList } = useFetch(
+    userType === "admin" ? "api/admin/get-contractors?per_page=1000&limit=1000" : null,
+    { isAuth: true },
+  );
+  const { data: supportAdminResp, loading: loadingSupportAdmin } = useFetch(
+    category === "admin" ? "api/admin/support-admin" : null,
+    { isAuth: true },
+  );
+  // Staffoo's own internal staff (contractor #1) — merged into the Staff
+  // tab's member list ONLY (see `allUsers` below). Fetched unconditionally
+  // (not gated on category === "staff") precisely so it's never stale when
+  // you land back on the Staff tab, and so its members can still be counted
+  // for the Staff tab's unread badge while another tab is open.
+  const { data: staffooStaffResponse } = useFetch(
+    userType === "admin" ? "api/get-contractor-staff/1?per_page=1000&limit=1000" : null,
+    { isAuth: true },
+  );
 
-  const { data: usersData, loading: loadingUsers } = useFetch(userEndpoint, {
-    isAuth: true,
-  });
+  // Whichever list matches the tab that's currently open — this is the
+  // detailed record set used by the sidebar list and the "+" picker.
+  const usersData =
+    category === "admin"
+      ? supportAdminResp
+      : category === "staff"
+        ? staffListResp
+        : category === "customers"
+          ? customerListResp
+          : contractorListResp;
 
-  // Has the user endpoint actually come back yet (with data, empty or an error)?
-  // loadingUsers alone is not enough: it is false on the very first render,
-  // before useFetch's effect has started the request.
-  const [usersSettled, setUsersSettled] = useState(false);
+  const loadingUsers =
+    category === "admin"
+      ? loadingSupportAdmin
+      : category === "staff"
+        ? loadingStaffList
+        : category === "customers"
+          ? loadingCustomerList
+          : loadingContractorList;
+
+  // Has the active tab's list actually come back yet (data, empty, or
+  // error)? loadingUsers alone isn't enough: a tab that was already
+  // preloaded in the background (see above) may never flip loading
+  // true→false while it's the active one.
+  const [usersSettled, setUsersSettled] = useState(usersData !== null);
   const usersRequested = useRef(false);
 
   useEffect(() => {
-    setUsersSettled(false);
     usersRequested.current = false;
-  }, [userEndpoint]);
+    if (usersData !== null) {
+      setUsersSettled(true);
+    } else {
+      setUsersSettled(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category]);
 
   useEffect(() => {
     if (loadingUsers) {
       usersRequested.current = true;
-    } else if (usersRequested.current) {
+    } else if (usersRequested.current || usersData !== null) {
       setUsersSettled(true);
     }
-  }, [loadingUsers]);
-
-  // Contractors list for mapping contractor ID to Resource Partner name
-  const { data: contractorsResponse } = useFetch(
-    userType === "admin" ? "api/admin/get-contractors?per_page=1000&limit=1000" : null,
-    { isAuth: true },
-  );
-
-  // When viewing staff category, also fetch Staffoo internal staff from contractor 1
-  const { data: staffooStaffResponse } = useFetch(
-    userType === "admin" && category === "staff" ? "api/get-contractor-staff/1?per_page=1000&limit=1000" : null,
-    { isAuth: true },
-  );
+  }, [loadingUsers, usersData]);
 
   const { submit: sendMessageApi, loading: sending } = useSubmit({
     isAuth: true,
   });
 
+  // Typing indicator: best-effort pings to whoever's on the other end of
+  // the open conversation. Kept on its own useSubmit instance so it never
+  // touches the Send button's own `sending`/disabled state.
+  const { submit: sendTypingApi } = useSubmit({ isAuth: true });
+  const typingDebounceRef = useRef(null);
+  const isTypingSentRef = useRef(false);
+  const lastTypingPingRef = useRef(0);
+
+  const sendTypingSignal = useCallback(
+    (isTyping) => {
+      const receiverId = otherUser(activeConversation)?.id;
+      if (!receiverId) return;
+      sendTypingApi(
+        "api/messages/typing",
+        { receiver_id: receiverId, is_typing: isTyping },
+        { silentErrorToast: true },
+      );
+    },
+    [activeConversation, sendTypingApi],
+  );
+
+  // Tell the other participant we've stopped typing whenever the open
+  // conversation changes (or this page is left) — otherwise, if someone
+  // switches chats mid-keystroke, the last thing the other side heard was
+  // "typing…" with nothing to clear it.
+  useEffect(() => {
+    return () => {
+      if (typingDebounceRef.current) clearTimeout(typingDebounceRef.current);
+      if (isTypingSentRef.current) {
+        isTypingSentRef.current = false;
+        sendTypingSignal(false);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeConversation?.user?.id]);
+
+  const handleTextChange = (e) => {
+    const value = e.target.value;
+    setText(value);
+
+    if (!otherUser(activeConversation)?.id) return;
+
+    // Send an immediate "typing" ping the moment a burst starts, then at
+    // most once every TYPING_PING_INTERVAL_MS while still typing — this
+    // keeps the indicator alive on the receiving end even if they type for
+    // longer than the TTL of a single ping, without flooding the server
+    // with a request on every keystroke.
+    const now = Date.now();
+    if (!isTypingSentRef.current || now - lastTypingPingRef.current >= TYPING_PING_INTERVAL_MS) {
+      isTypingSentRef.current = true;
+      lastTypingPingRef.current = now;
+      sendTypingSignal(true);
+    }
+
+    if (typingDebounceRef.current) clearTimeout(typingDebounceRef.current);
+    typingDebounceRef.current = setTimeout(() => {
+      isTypingSentRef.current = false;
+      sendTypingSignal(false);
+    }, TYPING_STOP_DELAY_MS);
+  };
+
+  // Periodic re-render so a typing indicator naturally disappears once its
+  // ping goes stale (see TYPING_INDICATOR_TTL_MS), even if no new Redux
+  // action ever arrives to trigger a re-render on its own.
+  const [, setTypingTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTypingTick((n) => n + 1), 1500);
+    return () => clearInterval(t);
+  }, []);
+
   useEffect(() => {
     dispatch(setActiveCategory(category));
   }, [category, dispatch]);
 
+  // Switching tabs (Staff / Client / Resource Partner) should feel like a
+  // fresh inbox: clear any filters/search/open panels left over from the
+  // previous tab instead of carrying them across.
+  useEffect(() => {
+    setSearch("");
+    setStatusFilter("active");
+    setAffiliationFilter("all");
+    setShowUserPicker(false);
+    setMobileChatActive(false);
+  }, [category]);
+
+  // Tracks whether the conversation list has ever loaded once. Used so the
+  // background poll below (and any other silent refetch) only updates the
+  // data in place — it must NEVER flip the sidebar back to a loading state,
+  // which is what was making the whole screen look like it was "refreshing"
+  // every time it polled.
+  const hasLoadedConvOnce = useRef(false);
+
   useEffect(() => {
     if (convData) {
+      hasLoadedConvOnce.current = true;
       const list = convData?.data || convData || [];
       dispatch(setConversations(Array.isArray(list) ? list : []));
     }
   }, [convData, dispatch]);
+
+  // There's no websocket push for new messages here, so unread counts and
+  // the tab highlight (below) would otherwise only update on send/reload.
+  // A quiet background poll keeps them close to real-time instead — this
+  // only ever updates Redux state; it never shows a loading/refresh state
+  // (see `showConvLoading` below), so nothing visibly "refreshes".
+  useEffect(() => {
+    if (userType !== "admin") return undefined;
+    const interval = setInterval(() => {
+      refetchConversations();
+    }, 20000);
+    return () => clearInterval(interval);
+  }, [userType, refetchConversations]);
 
   useEffect(() => {
     const scrollToBottom = () => {
@@ -196,8 +374,8 @@ const ChatRoom = () => {
 
   // Lookup map for contractor ID -> contractor object
   const contractorsMap = useMemo(() => {
-    if (!contractorsResponse) return {};
-    const raw = contractorsResponse.data?.data ?? contractorsResponse.data ?? [];
+    if (!contractorListResp) return {};
+    const raw = contractorListResp.data?.data ?? contractorListResp.data ?? [];
     const list = Array.isArray(raw) ? raw : [];
     const map = {};
     list.forEach((c) => {
@@ -206,7 +384,7 @@ const ChatRoom = () => {
       }
     });
     return map;
-  }, [contractorsResponse]);
+  }, [contractorListResp]);
 
   // Check if a user is active or inactive
   const isUserActive = useCallback((target) => {
@@ -331,28 +509,17 @@ const ChatRoom = () => {
     [contractorsMap],
   );
 
-  // Combine and deduplicate users from endpoints
+  // Combine and deduplicate users from endpoints.
+  //
+  // IMPORTANT: `staffooStaffResponse` (Staffoo's own internal staff) is only
+  // ever merged in while the Staff tab is open. It used to be merged
+  // unconditionally here, which combined with the fact it's fetched for
+  // every tab to keep its own data fresh meant a Staffoo staff member
+  // showed up as a "member" of the Client and Resource Partner tabs too —
+  // that's why the same person appeared with the right badge on every tab.
   const allUsers = useMemo(() => {
-    const extractList = (res) => {
-      if (!res) return [];
-      if (Array.isArray(res)) return res;
-      if (Array.isArray(res.guards)) return res.guards;
-      if (res.data && Array.isArray(res.data.guards)) return res.data.guards;
-      if (Array.isArray(res.admins)) return res.admins;
-      if (res.data && Array.isArray(res.data.admins)) return res.data.admins;
-      if (Array.isArray(res.support_admins)) return res.support_admins;
-      if (res.data && Array.isArray(res.data.support_admins)) return res.data.support_admins;
-      if (Array.isArray(res.users)) return res.users;
-      if (res.data && Array.isArray(res.data.users)) return res.data.users;
-      if (Array.isArray(res.data)) return res.data;
-      if (res.data && Array.isArray(res.data.data)) return res.data.data;
-      if (res.data && typeof res.data === "object" && res.data.id) return [res.data];
-      if (typeof res === "object" && res.id) return [res];
-      return [];
-    };
-
-    const primaryList = extractList(usersData);
-    const secondaryList = extractList(staffooStaffResponse);
+    const primaryList = extractUserList(usersData);
+    const secondaryList = category === "staff" ? extractUserList(staffooStaffResponse) : [];
 
     const list = [];
     const seen = new Set();
@@ -374,7 +541,7 @@ const ChatRoom = () => {
     });
 
     return list;
-  }, [usersData, staffooStaffResponse]);
+  }, [usersData, staffooStaffResponse, category]);
 
   // Lookup map of user id -> enriched user details
   const staffLookup = useMemo(() => {
@@ -514,6 +681,131 @@ const ChatRoom = () => {
       }),
     }),
     [],
+  );
+
+  // Sets of user IDs belonging to each tab — built independently of which
+  // tab is currently open (unlike the old single `allUsers`), so unread
+  // counts can be computed for every tab at once, and so switching tabs
+  // never has to wait for a fresh membership list.
+  const staffMemberIds = useMemo(() => {
+    const set = new Set();
+    extractUserList(staffListResp).forEach((u) => {
+      const d = u?.data || u;
+      if (d?.id) set.add(String(d.id));
+    });
+    extractUserList(staffooStaffResponse).forEach((u) => {
+      const d = u?.data || u;
+      if (d?.id) set.add(String(d.id));
+    });
+    return set;
+  }, [staffListResp, staffooStaffResponse]);
+
+  const customerMemberIds = useMemo(() => {
+    const set = new Set();
+    extractUserList(customerListResp).forEach((u) => {
+      const d = u?.data || u;
+      if (d?.id) set.add(String(d.id));
+    });
+    return set;
+  }, [customerListResp]);
+
+  const contractorMemberIds = useMemo(() => {
+    const set = new Set();
+    extractUserList(contractorListResp).forEach((u) => {
+      const d = u?.data || u;
+      if (d?.id) set.add(String(d.id));
+    });
+    return set;
+  }, [contractorListResp]);
+
+  // Which of the three sets applies to the tab currently open — this is
+  // what keeps a conversation from a different tab out of this one's list.
+  const categoryMemberIds = useMemo(() => {
+    if (category === "staff") return staffMemberIds;
+    if (category === "customers") return customerMemberIds;
+    if (category === "contractors") return contractorMemberIds;
+    return null; // admin/support view isn't split into tabs
+  }, [category, staffMemberIds, customerMemberIds, contractorMemberIds]);
+
+  // Unread message totals per tab, used for the tab badges below. A
+  // conversation is attributed to a tab by whether its other participant's
+  // ID is a member of that tab — same rule as `categoryMemberIds`, just
+  // evaluated for all three tabs at once instead of only the active one.
+  const tabUnreadCounts = useMemo(() => {
+    const counts = { staff: 0, customers: 0, contractors: 0 };
+    (conversations || []).forEach((conv) => {
+      const idStr = String(conv?.user?.id || "");
+      const unread = Number(conv?.unread_count) || 0;
+      if (!idStr || !unread) return;
+      if (staffMemberIds.has(idStr)) counts.staff += unread;
+      else if (customerMemberIds.has(idStr)) counts.customers += unread;
+      else if (contractorMemberIds.has(idStr)) counts.contractors += unread;
+    });
+    return counts;
+  }, [conversations, staffMemberIds, customerMemberIds, contractorMemberIds]);
+
+  // Briefly highlight ("pulse") a tab when its unread total just went up —
+  // a lightweight stand-in for a push notification, since new messages
+  // only reach the browser on the polling refresh above, not a socket.
+  const [pulseTab, setPulseTab] = useState(null);
+  const prevTabUnreadRef = useRef({ staff: 0, customers: 0, contractors: 0 });
+
+  useEffect(() => {
+    const prev = prevTabUnreadRef.current;
+    const bumpedTab = ADMIN_CHAT_TABS.find(
+      (t) => (tabUnreadCounts[t.key] || 0) > (prev[t.key] || 0),
+    );
+    prevTabUnreadRef.current = tabUnreadCounts;
+
+    if (bumpedTab && bumpedTab.key !== category) {
+      setPulseTab(bumpedTab.key);
+      const timer = setTimeout(() => setPulseTab(null), 4000);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [tabUnreadCounts, category]);
+
+  // Badge shown next to a user's name: who they are *and*, for staff,
+  // whether they're Staffoo's own staff or a Resource Partner's contractor
+  // staff (with that partner's name).
+  const getCategoryBadge = useCallback(
+    (cat, enriched) => {
+      if (cat === "customers") {
+        return {
+          text: "Client",
+          bg: "rgba(22,163,74,0.1)",
+          color: "#16a34a",
+          border: "rgba(22,163,74,0.25)",
+        };
+      }
+      if (cat === "contractors") {
+        return {
+          text: "Resource Partner",
+          bg: "rgba(139,92,246,0.1)",
+          color: "#7c3aed",
+          border: "rgba(139,92,246,0.25)",
+        };
+      }
+      if (cat === "staff") {
+        const aff = getStaffAffiliation(enriched);
+        if (aff.isStaffoo) {
+          return {
+            text: "Staffoo Staff",
+            bg: "rgba(10,124,110,0.1)",
+            color: "#0A7C6E",
+            border: "rgba(10,124,110,0.25)",
+          };
+        }
+        return {
+          text: `Contractor Staff – ${aff.partnerName}`,
+          bg: "rgba(139,92,246,0.1)",
+          color: "#7c3aed",
+          border: "rgba(139,92,246,0.25)",
+        };
+      }
+      return null;
+    },
+    [getStaffAffiliation],
   );
 
   const otherUser = (conv) => conv?.user || {};
@@ -673,8 +965,17 @@ const ChatRoom = () => {
   const filteredConvs = useMemo(() => {
     return (conversations || []).filter((conv) => {
       const other = conv?.user || {};
-      const enriched = staffLookup[other?.id]
-        ? { ...other, ...staffLookup[other?.id] }
+      const idStr = String(other?.id || "");
+      if (!idStr) return false;
+
+      // Only show conversations whose other participant actually belongs to
+      // the tab currently open (Staff / Client / Resource Partner). Without
+      // this check, every conversation the admin has ever had shows up on
+      // every tab regardless of who it was with.
+      if (categoryMemberIds && !categoryMemberIds.has(idStr)) return false;
+
+      const enriched = staffLookup[idStr]
+        ? { ...other, ...staffLookup[idStr] }
         : other;
       const name = enriched?.name || "";
       const affiliation = getStaffAffiliation(enriched);
@@ -684,7 +985,7 @@ const ChatRoom = () => {
         partnerName.toLowerCase().includes(search.toLowerCase())
       );
     });
-  }, [conversations, staffLookup, search, getStaffAffiliation]);
+  }, [conversations, categoryMemberIds, staffLookup, search, getStaffAffiliation]);
 
   const isSupportAdminView = category === "admin" || userType !== "admin";
 
@@ -813,6 +1114,11 @@ const ChatRoom = () => {
     };
 
     setText("");
+    if (typingDebounceRef.current) clearTimeout(typingDebounceRef.current);
+    if (isTypingSentRef.current) {
+      isTypingSentRef.current = false;
+      sendTypingSignal(false);
+    }
 
     try {
       const response = await sendMessageApi("api/messages/send", payload);
@@ -881,13 +1187,16 @@ const ChatRoom = () => {
     ...(staffLookup[activeTargetUser?.id] || {}),
   };
   const isActiveTargetActive = isUserActive(activeEnriched);
-  const isActiveTargetStaff =
-    category === "staff" ||
-    activeEnriched?.user_type === "staff" ||
-    activeEnriched?.role === "staff";
-  const activeStaffAffiliation = isActiveTargetStaff
-    ? getStaffAffiliation(activeEnriched)
-    : null;
+  const activeRoleBadge = isSupportAdminView
+    ? null
+    : getCategoryBadge(category, activeEnriched);
+
+  // Is the person we're chatting with typing right now? `typingUsers` is
+  // keyed by sender id → last-ping timestamp (see chatSlice); a ping older
+  // than TYPING_INDICATOR_TTL_MS is treated as stale rather than live.
+  const activeTypingTs = typingUsers?.[String(activeTargetUser?.id || "")];
+  const isActiveTargetTyping =
+    !!activeTypingTs && Date.now() - activeTypingTs < TYPING_INDICATOR_TTL_MS;
 
   return (
     <div className="dashboard-main chat-room-premium">
@@ -1237,6 +1546,97 @@ const ChatRoom = () => {
           border: none;
           color: var(--teal);
         }
+
+        /* Category tabs: Staff / Client / Resource Partner, switched in place
+           without navigating to a new page. */
+        .chat-tabs {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          background: #fff;
+          border: 1px solid var(--line-soft);
+          border-radius: 14px;
+          padding: 6px;
+          margin-bottom: 1.25rem;
+          box-shadow: 0 4px 14px rgba(15,23,42,0.05);
+          overflow-x: auto;
+        }
+        .chat-tab-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          border: none;
+          background: transparent;
+          color: var(--muted);
+          font-size: 0.86rem;
+          font-weight: 600;
+          padding: 10px 18px;
+          border-radius: 10px;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: all 0.15s ease;
+        }
+        .chat-tab-btn:hover {
+          background: var(--teal-tint);
+          color: var(--teal-dark);
+        }
+        .chat-tab-btn.active {
+          background: linear-gradient(135deg, var(--teal), var(--teal-dark));
+          color: #fff;
+          box-shadow: 0 4px 10px rgba(10,124,110,0.3);
+        }
+        .chat-tab-btn .chat-tab-count {
+          background: #ef4444;
+          color: #fff;
+          border-radius: 20px;
+          font-size: 0.68rem;
+          font-weight: 700;
+          padding: 1px 7px;
+          line-height: 1.5;
+          min-width: 18px;
+          text-align: center;
+        }
+        /* Pulses briefly when a tab's unread count just went up, so an
+           admin working another tab notices a new message arrived. */
+        @keyframes chatTabPulse {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.5); }
+          50% { box-shadow: 0 0 0 7px rgba(239,68,68,0); }
+        }
+        .chat-tab-btn.pulse {
+          background: rgba(239,68,68,0.1);
+          color: #dc2626;
+          animation: chatTabPulse 1s ease-in-out 3;
+        }
+        .chat-tab-btn.pulse .chat-tab-count {
+          animation: chatTabPulse 1s ease-in-out 3;
+        }
+
+        /* "typing…" indicator shown in the chat header subtitle */
+        .chat-typing-text {
+          color: #0A7C6E;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .chat-typing-dots {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+        }
+        .chat-typing-dots span {
+          width: 4px;
+          height: 4px;
+          border-radius: 50%;
+          background: #0A7C6E;
+          animation: chatTypingBounce 1.2s infinite ease-in-out;
+        }
+        .chat-typing-dots span:nth-child(2) { animation-delay: 0.15s; }
+        .chat-typing-dots span:nth-child(3) { animation-delay: 0.3s; }
+        @keyframes chatTypingBounce {
+          0%, 60%, 100% { transform: translateY(0); opacity: 0.5; }
+          30% { transform: translateY(-3px); opacity: 1; }
+        }
       `}</style>
 
       {/* Hero Header */}
@@ -1251,6 +1651,35 @@ const ChatRoom = () => {
             : "Connect with team members, clients, and resource partners, or provide live support."}
         </p>
       </div>
+
+      {/* Category tabs — admins switch Staff / Client / Resource Partner inboxes
+          here instead of navigating to a separate screen for each one. */}
+      {userType === "admin" && category !== "admin" && (
+        <div className="chat-tabs">
+          {ADMIN_CHAT_TABS.map((tab) => {
+            const count = tabUnreadCounts[tab.key] || 0;
+            const isActive = category === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                className={`chat-tab-btn ${isActive ? "active" : ""} ${
+                  !isActive && pulseTab === tab.key ? "pulse" : ""
+                }`}
+                onClick={() => {
+                  if (!isActive) navigate(`/chat/${tab.key}`);
+                }}
+              >
+                <i className={`fa-solid ${tab.icon}`}></i>
+                {tab.label}
+                {count > 0 && (
+                  <span className="chat-tab-count">{count > 99 ? "99+" : count}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="chatroom-page">
         {/* ── LEFT PANEL (Sidebar) ── */}
@@ -1418,39 +1847,27 @@ const ChatRoom = () => {
                             {option.userActive ? "Active" : "Inactive"}
                           </span>
 
-                          {option.isStaff && option.affiliation && (
-                            option.affiliation.isStaffoo ? (
-                              <span
-                                className="badge rounded-pill"
-                                style={{
-                                  backgroundColor: "rgba(10,124,110,0.1)",
-                                  color: "#0A7C6E",
-                                  border: "1px solid rgba(10,124,110,0.25)",
-                                  fontSize: "0.6rem",
-                                  fontWeight: 600,
-                                  padding: "1px 5px",
-                                }}
-                              >
-                                Staffoo
-                              </span>
-                            ) : (
+                          {(() => {
+                            const optBadge = getCategoryBadge(category, option.user);
+                            if (!optBadge) return null;
+                            return (
                               <span
                                 className="badge rounded-pill text-truncate"
                                 style={{
-                                  backgroundColor: "rgba(139,92,246,0.1)",
-                                  color: "#7c3aed",
-                                  border: "1px solid rgba(139,92,246,0.25)",
+                                  backgroundColor: optBadge.bg,
+                                  color: optBadge.color,
+                                  border: `1px solid ${optBadge.border}`,
                                   fontSize: "0.6rem",
                                   fontWeight: 600,
                                   padding: "1px 5px",
-                                  maxWidth: 95,
+                                  maxWidth: 110,
                                 }}
-                                title={option.affiliation.partnerName}
+                                title={optBadge.text}
                               >
-                                {option.affiliation.partnerName}
+                                {optBadge.text}
                               </span>
-                            )
-                          )}
+                            );
+                          })()}
                         </div>
                       </div>
                     )}
@@ -1478,7 +1895,8 @@ const ChatRoom = () => {
 
           {/* Conversation list */}
           <div className="chatroom-conv-list">
-            {loadingConv && !isSupportAdminView ? (
+            {!isSupportAdminView &&
+            ((loadingConv && !hasLoadedConvOnce.current) || !usersSettled) ? (
               <div className="p-3 text-center text-muted small">Loading conversations…</div>
             ) : displayConvs.length === 0 ? (
               <div className="p-4 text-center text-muted small" style={{ textTransform: "none" }}>
@@ -1498,11 +1916,10 @@ const ChatRoom = () => {
                 const lastMsgTime = conv.last_message?.created_at || null;
                 const isSentByMe = conv.last_message?.is_sent_by_me || false;
                 const userActive = isUserActive(enriched);
-                const isStaff =
-                  category === "staff" ||
-                  enriched?.user_type === "staff" ||
-                  enriched?.role === "staff";
-                const affiliation = isStaff ? getStaffAffiliation(enriched) : null;
+                const roleBadge = getCategoryBadge(category, enriched);
+                const rowTypingTs = typingUsers?.[String(other?.id || "")];
+                const isRowTyping =
+                  !!rowTypingTs && Date.now() - rowTypingTs < TYPING_INDICATOR_TTL_MS;
 
                 return (
                   <div
@@ -1557,38 +1974,22 @@ const ChatRoom = () => {
                             {userActive ? "Active" : "Inactive"}
                           </span>
 
-                          {isStaff && affiliation && (
-                            affiliation.isStaffoo ? (
-                              <span
-                                className="badge rounded-pill"
-                                style={{
-                                  backgroundColor: "rgba(10,124,110,0.1)",
-                                  color: "#0A7C6E",
-                                  border: "1px solid rgba(10,124,110,0.25)",
-                                  fontSize: "0.62rem",
-                                  padding: "2px 6px",
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Staffoo
-                              </span>
-                            ) : (
-                              <span
-                                className="badge rounded-pill text-truncate"
-                                style={{
-                                  backgroundColor: "rgba(139,92,246,0.1)",
-                                  color: "#7c3aed",
-                                  border: "1px solid rgba(139,92,246,0.25)",
-                                  fontSize: "0.62rem",
-                                  padding: "2px 6px",
-                                  fontWeight: 600,
-                                  maxWidth: 140,
-                                }}
-                                title={affiliation.partnerName}
-                              >
-                                {affiliation.partnerName}
-                              </span>
-                            )
+                          {roleBadge && (
+                            <span
+                              className="badge rounded-pill text-truncate"
+                              style={{
+                                backgroundColor: roleBadge.bg,
+                                color: roleBadge.color,
+                                border: `1px solid ${roleBadge.border}`,
+                                fontSize: "0.62rem",
+                                padding: "2px 6px",
+                                fontWeight: 600,
+                                maxWidth: 190,
+                              }}
+                              title={roleBadge.text}
+                            >
+                              {roleBadge.text}
+                            </span>
                           )}
                         </div>
                       )}
@@ -1598,11 +1999,22 @@ const ChatRoom = () => {
                           className={`text-truncate ${hasUnread ? "text-dark fw-bold" : "text-muted"}`}
                           style={{ fontSize: "0.75rem" }}
                         >
-                          {isSentByMe && lastMsgText && <span className="me-1">You:</span>}
-                          {lastMsgText || (
-                            <span className="text-muted fst-italic">
-                              {userType !== "admin" ? "Tap to chat with admin" : "No messages yet"}
+                          {isRowTyping ? (
+                            <span className="chat-typing-text">
+                              typing
+                              <span className="chat-typing-dots">
+                                <span></span><span></span><span></span>
+                              </span>
                             </span>
+                          ) : (
+                            <>
+                              {isSentByMe && lastMsgText && <span className="me-1">You:</span>}
+                              {lastMsgText || (
+                                <span className="text-muted fst-italic">
+                                  {userType !== "admin" ? "Tap to chat with admin" : "No messages yet"}
+                                </span>
+                              )}
+                            </>
                           )}
                         </div>
                         {hasUnread && (
@@ -1694,42 +2106,36 @@ const ChatRoom = () => {
                           </span>
                         )}
 
-                      {/* Staff Affiliation Badge: Staffoo Staff vs Resource Partner */}
-                      {isActiveTargetStaff && activeStaffAffiliation && (
-                        activeStaffAffiliation.isStaffoo ? (
-                          <span
-                            className="badge rounded-pill"
-                            style={{
-                              backgroundColor: "rgba(10,124,110,0.1)",
-                              color: "#0A7C6E",
-                              border: "1px solid rgba(10,124,110,0.25)",
-                              fontSize: "0.68rem",
-                              fontWeight: 600,
-                              padding: "3px 8px",
-                            }}
-                          >
-                            Staffoo
-                          </span>
-                        ) : (
-                          <span
-                            className="badge rounded-pill text-truncate"
-                            style={{
-                              backgroundColor: "rgba(139,92,246,0.1)",
-                              color: "#7c3aed",
-                              border: "1px solid rgba(139,92,246,0.25)",
-                              fontSize: "0.68rem",
-                              fontWeight: 600,
-                              padding: "3px 8px",
-                            }}
-                            title={activeStaffAffiliation.partnerName}
-                          >
-                            {activeStaffAffiliation.partnerName}
-                          </span>
-                        )
+                      {/* Role badge: Client / Resource Partner / Staffoo Staff / Contractor Staff – Partner Name */}
+                      {activeRoleBadge && (
+                        <span
+                          className="badge rounded-pill text-truncate"
+                          style={{
+                            backgroundColor: activeRoleBadge.bg,
+                            color: activeRoleBadge.color,
+                            border: `1px solid ${activeRoleBadge.border}`,
+                            fontSize: "0.68rem",
+                            fontWeight: 600,
+                            padding: "3px 8px",
+                            maxWidth: 220,
+                          }}
+                          title={activeRoleBadge.text}
+                        >
+                          {activeRoleBadge.text}
+                        </span>
                       )}
                     </div>
                     <div className="text-muted text-truncate" style={{ fontSize: "0.74rem", textTransform: "none" }}>
-                      {activeEnriched?.email || (userType !== "admin" ? "Staffoo Support Team" : "")}
+                      {isActiveTargetTyping ? (
+                        <span className="chat-typing-text">
+                          typing
+                          <span className="chat-typing-dots">
+                            <span></span><span></span><span></span>
+                          </span>
+                        </span>
+                      ) : (
+                        activeEnriched?.email || (userType !== "admin" ? "Staffoo Support Team" : "")
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1824,7 +2230,7 @@ const ChatRoom = () => {
                     className="form-control border-0 bg-light rounded-pill"
                     placeholder="Type a message..."
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={handleTextChange}
                   />
                   <button
                     className="chatroom-send-btn btn rounded-circle"

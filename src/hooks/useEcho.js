@@ -1,7 +1,12 @@
 import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { addNotification } from "../store/slices/notificationSlice";
-import { receiveNewMessage, handleMessageDeleted } from "../store/slices/chatSlice";
+import {
+  receiveNewMessage,
+  handleMessageDeleted,
+  setUserTyping,
+  clearUserTyping,
+} from "../store/slices/chatSlice";
 import { getEchoInstance, destroyEchoInstance } from "../echo";
 import { toast } from "react-toastify";
 
@@ -45,6 +50,7 @@ export const useEcho = () => {
 
     const channelName = `notifications.${userId}`;
     const eventName = ".push.notification";
+    const typingEventName = ".typing";
 
     echo
       .private(channelName)
@@ -67,6 +73,16 @@ export const useEcho = () => {
           dispatch(addNotification(data));
         }
       })
+      .listen(typingEventName, (data) => {
+        // ----- "X is typing…" / stopped typing, from ChatRoom's input -----
+        console.log("⌨️ Echo typing event received:", data);
+        if (!data || data.sender_id === undefined || data.sender_id === null) return;
+        if (data.is_typing) {
+          dispatch(setUserTyping({ senderId: data.sender_id }));
+        } else {
+          dispatch(clearUserTyping(data.sender_id));
+        }
+      })
       .error((error) => {
         console.error("[Echo] Channel subscription error:", error);
       });
@@ -79,6 +95,7 @@ export const useEcho = () => {
 
       // 2. Stop listening AND fully leave the channel to free up Pusher limits
       echo.private(channelName).stopListening(eventName);
+      echo.private(channelName).stopListening(typingEventName);
       echo.leaveChannel(channelName);
     };
   }, [token, userId, dispatch]);

@@ -284,7 +284,7 @@ const CountrySelect = ({ inputId, name, value, onChange, placeholder, error }) =
 };
 
 /* ---------- Pill Radio Group ---------- */
-const PillRadioGroup = ({ name, value, onChange, options, required, error }) => (
+const PillRadioGroup = ({ name, value, onChange, options, required, error, disabled }) => (
     <div>
         <div className="d-flex flex-wrap gap-2">
             {options.map((opt) => {
@@ -297,8 +297,8 @@ const PillRadioGroup = ({ name, value, onChange, options, required, error }) => 
                             : error
                                 ? "btn-light border-danger text-danger"
                                 : "btn-light border-light-subtle text-muted"
-                            }`}
-                        style={{ cursor: "pointer", fontSize: "0.9rem" }}
+                            } ${disabled ? "disabled opacity-75" : ""}`}
+                        style={{ cursor: disabled ? "not-allowed" : "pointer", fontSize: "0.9rem" }}
                     >
                         <input
                             type="radio"
@@ -306,8 +306,9 @@ const PillRadioGroup = ({ name, value, onChange, options, required, error }) => 
                             name={name}
                             value={opt.value}
                             checked={isSelected}
-                            onChange={onChange}
+                            onChange={disabled ? undefined : onChange}
                             required={required}
+                            disabled={disabled}
                         />
                         {opt.icon && <i className={`fa-solid ${opt.icon}`}></i>}
                         {opt.label}
@@ -682,16 +683,21 @@ const TfnDeclarationForm = ({ values, loading, onChange, onSubmit, onDownloadPDF
                         </label>
                         <PillRadioGroup
                             name="basis"
-                            value={values.basis}
+                            value="casual"
                             onChange={onChange}
                             required
                             error={errors.basis}
+                            disabled
                             options={[
                                 { value: "full-time", label: "Full-time" },
                                 { value: "part-time", label: "Part-time" },
                                 { value: "casual", label: "Casual" },
                             ]}
                         />
+                        <div className="form-text mt-2">
+                            <i className="fa-solid fa-circle-info me-1"></i>
+                            Employment type is fixed to Casual and cannot be changed.
+                        </div>
                     </div>
                 </div>
 

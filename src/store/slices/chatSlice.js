@@ -9,6 +9,11 @@ const chatSlice = createSlice({
     unreadTotal: 0,
     loading: false,
     activeCategory: null,
+    // Map of userId -> ms timestamp of their last "typing" ping. A ChatRoom
+    // component treats an entry as "currently typing" only while it's
+    // recent (see TYPING_TIMEOUT_MS in ChatRoom.jsx) so a dropped
+    // "stopped typing" event can't leave the indicator stuck forever.
+    typingUsers: {},
   },
   reducers: {
     setConversations: (state, action) => {
@@ -136,6 +141,16 @@ const chatSlice = createSlice({
       const messageId = action.payload;
       state.messages = state.messages.filter((m) => m.id !== messageId);
     },
+    // Real-time typing indicator, driven by UserTypingEvent over Pusher.
+    setUserTyping: (state, action) => {
+      const { senderId } = action.payload;
+      if (senderId === undefined || senderId === null) return;
+      state.typingUsers[String(senderId)] = Date.now();
+    },
+    clearUserTyping: (state, action) => {
+      const senderId = action.payload;
+      delete state.typingUsers[String(senderId)];
+    },
   },
 });
 
@@ -151,6 +166,8 @@ export const {
   clearConversationUnread,
   removeMessage,
   handleMessageDeleted,
+  setUserTyping,
+  clearUserTyping,
 } = chatSlice.actions;
 
 export default chatSlice.reducer;
