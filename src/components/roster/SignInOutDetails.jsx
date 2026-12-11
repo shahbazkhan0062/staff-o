@@ -3,7 +3,7 @@ import useSubmit from "../../hooks/useSubmit";
 import Loader from "../Loader";
 import { apiURL } from "../../utils/exports";
 
-const SELFIE_BASE = `https://apis.staffoo.com.au/uploads/`;
+const SELFIE_BASE = `https://api.staffoo.com.au/uploads/`;
 
 const resolveSelfieUrl = (selfie) => {
   if (!selfie) return null;

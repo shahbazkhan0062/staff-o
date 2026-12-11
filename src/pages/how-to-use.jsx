@@ -37,7 +37,7 @@ const TABS = [
       "Complete your TFN, super, and onboarding forms",
       "Browse shifts near you and accept the ones that suit you",
     ],
-    videoUrl: "https://apis.staffoo.com.au/videos/Staff%20Final.mp4",
+    videoUrl: "https://api.staffoo.com.au/videos/Staff%20Final.mp4",
     videoTitle: "How to use Staffoo for Staff",
     cta: {
       title: "Ready to pick up your first shift?",
@@ -60,7 +60,7 @@ const TABS = [
       "Keep your contract and state rate card current",
       "Track payouts as they land in your account",
     ],
-    videoUrl: "https://apis.staffoo.com.au/videos/Resource%20Partner%20Final.mp4",
+    videoUrl: "https://api.staffoo.com.au/videos/Resource%20Partner%20Final.mp4",
     videoTitle: "How to use Staffoo for Resource Partners",
     cta: {
       title: "Ready to manage your team on Staffoo?",
@@ -82,7 +82,7 @@ const TABS = [
       "Review the guard profile booked on your job",
       "Approve the timesheet once the shift is done",
     ],
-    videoUrl: "https://apis.staffoo.com.au/videos/Client%20final.mp4",
+    videoUrl: "https://api.staffoo.com.au/videos/Client%20final.mp4",
     videoTitle: "How to use Staffoo for Clients",
     cta: {
       title: "Ready to book licensed security staff?",
