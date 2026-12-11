@@ -1812,10 +1812,10 @@ private function sendStaffActivationNotification(User $user): void
                 }
 
                 if (!empty($item->rosterActivity) && $item->rosterActivity->signin_selfie != null) {
-                    $item->rosterActivity->signin_selfie = 'https://apis.staffo.com.au/uploads/' . $item->rosterActivity->signin_selfie;
+                    $item->rosterActivity->signin_selfie = 'https://api.staffo.com.au/uploads/' . $item->rosterActivity->signin_selfie;
                 }
                 if (!empty($item->rosterActivity) && $item->rosterActivity->signout_selfie != null) {
-                    $item->rosterActivity->signout_selfie = 'https://apis.staffo.com.au/uploads/' . $item->rosterActivity->signout_selfie;
+                    $item->rosterActivity->signout_selfie = 'https://api.staffo.com.au/uploads/' . $item->rosterActivity->signout_selfie;
                 }
 
                 $signin_timez = !empty($item->rosterActivity) ? strtotime($item->rosterActivity->signin_time) : null;

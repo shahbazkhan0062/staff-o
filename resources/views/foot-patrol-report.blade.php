@@ -257,11 +257,11 @@ function safeDate($val): string {
 function photoUrl(string $imgPath): string {
     if (empty($imgPath)) return '';
     if (str_starts_with($imgPath, 'http')) return $imgPath;
-    return 'https://apis.staffoo.com.au/footpatrol/' . ltrim($imgPath, '/');
+    return 'https://api.staffoo.com.au/footpatrol/' . ltrim($imgPath, '/');
 }
 
 // Logo as Base64 (STAFFOO Logo)
-  $logo  = "https://apis.staffoo.com.au/uploads/staffologo.png";
+  $logo  = "https://api.staffoo.com.au/uploads/staffologo.png";
   $ch = curl_init();
   curl_setopt($ch, CURLOPT_URL, $logo);
   curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -274,7 +274,7 @@ function photoUrl(string $imgPath): string {
 function getSignatureUrl($sig) {
     if (empty($sig)) return '';
     if (filter_var($sig, FILTER_VALIDATE_URL)) return $sig;
-    return 'https://apis.staffoo.com.au/footpatrol/' . ltrim($sig, '/');
+    return 'https://api.staffoo.com.au/footpatrol/' . ltrim($sig, '/');
 }
 @endphp
 

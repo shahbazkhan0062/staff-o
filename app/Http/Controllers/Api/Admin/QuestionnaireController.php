@@ -241,7 +241,7 @@ public function assignQuestionnair(Request $request){
          $headers .= 'From: '.$from."\r\n".
          'Reply-To: '.$from."\r\n" .
          'X-Mailer: PHP/' . phpversion();
-         $image1 = 'https://apis.staffoo.com.au/uploads/staffoocertificate.png';
+         $image1 = 'https://api.staffoo.com.au/uploads/staffoocertificate.png';
          $pdf_message = '<html>
          <head>
          <meta name="viewport" content="width=device-width, initial-scale=1">

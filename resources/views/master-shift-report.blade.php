@@ -393,7 +393,7 @@ function safeDate($val): string {
 }
 
 // Logo as Base64
-$logo  = "https://apis.staffoo.com.au/uploads/staffologo.png";
+$logo  = "https://api.staffoo.com.au/uploads/staffologo.png";
 $ch = curl_init();
 curl_setopt($ch, CURLOPT_URL, $logo);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -406,7 +406,7 @@ $logoBase64 = base64_encode($imageData);
 function getSignatureUrl($sig) {
     if (empty($sig)) return '';
     if (filter_var($sig, FILTER_VALIDATE_URL)) return $sig;
-    return 'https://apis.staffoo.com.au/' . ltrim($sig, '/');
+    return 'https://api.staffoo.com.au/' . ltrim($sig, '/');
 }
 
 // Ensure array helper
@@ -507,7 +507,7 @@ function toFlat($val): array {
               $photo   = is_array($photo) ? $photo : (array)$photo;
               $imgPath = trim(safeStr($photo['imgPath']   ?? null, ''));
               $imgTs   = safeStr($photo['timestamp']      ?? null, '');
-              $imgUrl = !empty($imgPath) ? 'https://apis.staffoo.com.au/footpatrol/' . $imgPath : '';
+              $imgUrl = !empty($imgPath) ? 'https://api.staffoo.com.au/footpatrol/' . $imgPath : '';
               $ch = curl_init();
               curl_setopt($ch, CURLOPT_URL, $imgUrl);
               curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -538,7 +538,7 @@ function toFlat($val): array {
       <div class="sig-wrap">
         @if(!empty($sig))
           @php
-            $footsigimgUrl  = !empty($sig) ? 'https://apis.staffoo.com.au/footpatrol/' . $sig : '';
+            $footsigimgUrl  = !empty($sig) ? 'https://api.staffoo.com.au/footpatrol/' . $sig : '';
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, $footsigimgUrl);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -664,7 +664,7 @@ function toFlat($val): array {
                $photo   = is_array($photo) ? $photo : (array)$photo;
               $imgPath = trim(safeStr($photo['imgPath']   ?? null, ''));
               $imgTs   = safeStr($photo['timestamp']      ?? null, '');
-              $imgUrl = !empty($imgPath) ? 'https://apis.staffoo.com.au/incident/' . $imgPath : '';
+              $imgUrl = !empty($imgPath) ? 'https://api.staffoo.com.au/incident/' . $imgPath : '';
               $ch = curl_init();
               curl_setopt($ch, CURLOPT_URL, $imgUrl);
               curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -695,7 +695,7 @@ function toFlat($val): array {
       <div class="sig-wrap">
         @if(!empty($sig))
           @php
-            $incsigimgUrl  = !empty($sig) ? 'https://apis.staffoo.com.au/incident/' . $sig : '';;
+            $incsigimgUrl  = !empty($sig) ? 'https://api.staffoo.com.au/incident/' . $sig : '';;
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, $incsigimgUrl);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);

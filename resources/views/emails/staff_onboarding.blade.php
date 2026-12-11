@@ -102,7 +102,7 @@
                     <tr>
                         <td style="background: linear-gradient(135deg, #0F2F3F 0%, #1A5A6E 100%); padding: 28px 32px 20px 32px; text-align: center;">
                             <!-- YOUR UPDATED LOGO PATH -->
-                            <img src="https://apis.staffoo.com.au/uploads/staffologo.png" alt="STAFFOO Logo" width="160" height="auto" style="display: block; border: 0; width: 160px; max-width: 100%; margin: 0 auto;" class="logo-img">
+                            <img src="https://api.staffoo.com.au/uploads/staffologo.png" alt="STAFFOO Logo" width="160" height="auto" style="display: block; border: 0; width: 160px; max-width: 100%; margin: 0 auto;" class="logo-img">
                             <p style="color: rgba(255,255,255,0.85); font-size: 14px; margin: 16px 0 0 0; letter-spacing: 0.5px;">employee onboarding guide</p>
                         </td>
                     </tr>
@@ -226,12 +226,12 @@
                     <!-- FOOTER (minimal + STAFFOO brand) -->
                     <tr>
                         <td style="background: #F7FBFD; padding: 20px 32px 28px 32px; text-align: center; border-top: 1px solid #E2EDF2;">
-                            <img src="https://apis.staffoo.com.au/uploads/staffologo.png" alt="STAFFOO" width="100" height="auto" style="display: inline-block; width: 100px; opacity: 0.7; margin-bottom: 12px;">
+                            <img src="https://api.staffoo.com.au/uploads/staffologo.png" alt="STAFFOO" width="100" height="auto" style="display: inline-block; width: 100px; opacity: 0.7; margin-bottom: 12px;">
                             <!-- App download badges -->
 <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto; padding:20px 0 10px 0;">
 <tr>
-<td style="padding:0 5px;"><a href="https://apps.apple.com/pk/app/staffoo/id6798964069" target="_blank"><img src="https://apis.staffoo.com.au/uploads/app-store-badge.png" alt="Download on the App Store" width="120" height="41" style="display:block; border:0; width:120px; height:auto;"></a></td>
-<td style="padding:0 5px;"><a href="https://play.google.com/store/apps/details?id=com.staffoo" target="_blank"><img src="https://apis.staffoo.com.au/uploads/google-play-badge.png" alt="Get it on Google Play" width="120" height="41" style="display:block; border:0; width:120px; height:auto;"></a></td>
+<td style="padding:0 5px;"><a href="https://apps.apple.com/pk/app/staffoo/id6798964069" target="_blank"><img src="https://api.staffoo.com.au/uploads/app-store-badge.png" alt="Download on the App Store" width="120" height="41" style="display:block; border:0; width:120px; height:auto;"></a></td>
+<td style="padding:0 5px;"><a href="https://play.google.com/store/apps/details?id=com.staffoo" target="_blank"><img src="https://api.staffoo.com.au/uploads/google-play-badge.png" alt="Get it on Google Play" width="120" height="41" style="display:block; border:0; width:120px; height:auto;"></a></td>
 </tr>
 </table>
 <p style="font-size: 12px; color: #8EA3B2; margin: 8px 0 0 0;">© {{ date('Y') }} STAFFOO</p>

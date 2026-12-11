@@ -116,7 +116,7 @@
                 <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 600px;">
                     <tr>
                         <td align="center" valign="top" style="padding: 20px 10px 20px 10px;" class="logo-container">
-                            <img src="https://apis.staffoo.com.au/uploads/staffologo.png" alt="STAFFOO Logo" width="180" height="auto" style="display: block; border: 0; width: 180px; max-width: 100%; height: auto;">
+                            <img src="https://api.staffoo.com.au/uploads/staffologo.png" alt="STAFFOO Logo" width="180" height="auto" style="display: block; border: 0; width: 180px; max-width: 100%; height: auto;">
                         </td>
                     </tr>
                 </table>

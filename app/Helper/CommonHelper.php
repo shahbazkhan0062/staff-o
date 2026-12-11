@@ -197,7 +197,7 @@ function send_push_notification($data){
     }
 
     function returnImgPathCheck($folder, $filename) {
-    $baseUrl = 'https://apis.staffoo.com.au/';
+    $baseUrl = 'https://api.staffoo.com.au/';
     return $baseUrl . $folder . '/' . $filename;
     }
 

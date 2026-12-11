@@ -56,7 +56,7 @@
                         <div class="card-body p-5 text-center">
 
                             <div class="logo-container pb-5">
-                                <img src="https://apis.staffoo.com.au/uploads/staffologo.png" alt="Logo" class="w-50"
+                                <img src="https://api.staffoo.com.au/uploads/staffologo.png" alt="Logo" class="w-50"
                                     style="height: auto;">
                             </div>
 

@@ -66,7 +66,7 @@
 <body>
     <div class="container">
         <div class="header">
-            <img src="https://apis.staffoo.com.au/uploads/staffologo.png" alt="Staffoo Logo" style="max-width: 180px; height: auto; display: inline-block;">
+            <img src="https://api.staffoo.com.au/uploads/staffologo.png" alt="Staffoo Logo" style="max-width: 180px; height: auto; display: inline-block;">
         </div>
 
         <div class="content">

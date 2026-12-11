@@ -334,11 +334,11 @@ function safeDate($val): string {
 function photoUrl(string $imgPath): string {
     if (str_starts_with($imgPath, 'http')) return $imgPath;
     // Change this to your actual storage path
-    return asset('https://apis.staffoo.com.au/incident/' . $imgPath);
+    return asset('https://api.staffoo.com.au/incident/' . $imgPath);
 }
 @endphp
  @php
-        $logo  = "https://apis.staffoo.com.au/uploads/staffologo.png";
+        $logo  = "https://api.staffoo.com.au/uploads/staffologo.png";
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $logo);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
